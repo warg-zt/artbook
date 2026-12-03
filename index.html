@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Visualizar Documento</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #1e1e1e;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 8px;
+      gap: 12px;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #status {
+      color: #e0e0e0;
+      margin-top: 40vh;
+      font-size: 15px;
+    }
+    canvas {
+      max-width: 100%;
+      height: auto !important;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Carregando documento...</div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    const ARQUIVO_PDF = 'artbook-V3.pdf';
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    async function renderizarPDF() {
+      const status = document.getElementById('status');
+      try {
+        const pdf = await pdfjsLib.getDocument(ARQUIVO_PDF).promise;
+        status.remove();
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const larguraTela = Math.min(window.innerWidth - 16, 900);
+
+        for (let num = 1; num <= pdf.numPages; num++) {
+          const page = await pdf.getPage(num);
+          const viewportBase = page.getViewport({ scale: 1 });
+          const escala = (larguraTela / viewportBase.width) * dpr;
+          const viewport = page.getViewport({ scale: escala });
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.style.width = `${viewport.width / dpr}px`;
+
+          document.body.appendChild(canvas);
+
+          await page.render({
+            canvasContext: context,
+            viewport: viewport
+          }).promise;
+        }
+      } catch (erro) {
+        status.textContent = 'Não foi possível carregar o PDF. Verifique o nome do arquivo.';
+        console.error(erro);
+      }
+    }
+
+    renderizarPDF();
+  </script>
+</body>
+</html>
