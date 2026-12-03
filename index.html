@@ -2,177 +2,89 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Visualizar Documento</title>
+  <!-- viewport-fit=cover: aproveita a tela inteira em celulares com notch -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Artbook V3</title>
+
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* ---------- Base ---------- */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden; /* sem barras de rolagem externas: a rolagem acontece dentro do leitor */
+    }
+
     body {
-      background-color: #1e1e1e;
-      padding: 12px 8px 80px;
-      font-family: system-ui, -apple-system, sans-serif;
-    }
-    #status {
-      color: #e0e0e0;
-      text-align: center;
-      margin-top: 40vh;
-      font-size: 15px;
-    }
-    canvas {
-      display: block;
-      margin: 0 auto 12px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-      background: #ffffff;
-    }
-    #controles {
-      position: fixed;
-      bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
       display: flex;
+      flex-direction: column;
+      background: #525659; /* cinza neutro, semelhante ao fundo do leitor de PDF do navegador */
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+
+    /* ---------- Faixa discreta com a alternativa ---------- */
+    .fallback {
+      flex: 0 0 auto;
+      display: flex;
+      justify-content: center;
       align-items: center;
-      gap: 4px;
-      background: rgba(30, 30, 30, 0.92);
-      border: 1px solid #444;
-      border-radius: 999px;
-      padding: 4px;
-      z-index: 10;
-    }
-    #controles button {
-      width: 44px;
-      height: 44px;
-      border: 0;
-      border-radius: 50%;
-      background: #333;
-      color: #fff;
-      font-size: 22px;
-    }
-    #controles span {
-      color: #e0e0e0;
-      min-width: 52px;
-      text-align: center;
+      padding: 6px 12px;
+      /* respeita áreas seguras (notch / barra do sistema) */
+      padding-top: calc(6px + env(safe-area-inset-top, 0px));
+      background: #323639;
       font-size: 14px;
+      line-height: 1.3;
+      text-align: center;
+    }
+
+    .fallback a {
+      color: #fff;
+      text-decoration: underline;
+      padding: 4px 8px; /* área de toque confortável no celular */
+    }
+
+    .fallback a:focus-visible {
+      outline: 2px solid #8ab4f8;
+      outline-offset: 2px;
+    }
+
+    /* ---------- Leitor ---------- */
+    .viewer {
+      flex: 1 1 auto;
+      min-height: 0; /* permite o item flex encolher corretamente */
+      display: flex;
+      justify-content: center; /* mantém o leitor centralizado */
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .viewer iframe {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      border: 0;
+      display: block;
     }
   </style>
 </head>
+
 <body>
-  <div id="status">Carregando documento...</div>
-  <div id="controles" hidden>
-    <button id="menos" aria-label="Diminuir zoom">−</button>
-    <span id="nivel">100%</span>
-    <button id="mais" aria-label="Aumentar zoom">+</button>
-  </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    const ARQUIVO_PDF = 'artbook-V3.pdf';
-    const NIVEIS_ZOOM = [1, 1.5, 2, 3];
-    const MAX_PIXELS = 12000000; // limite seguro de canvas (iOS)
+  <!-- Alternativa visível: abre o PDF no leitor nativo em outra aba (sem forçar download) -->
+  <header class="fallback">
+    <a href="artbook-V3.pdf" target="_blank" rel="noopener">
+      Não está vendo o documento? Abrir o PDF em outra aba
+    </a>
+  </header>
 
-    pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  <!-- O próprio navegador renderiza o PDF original -->
+  <main class="viewer">
+    <iframe
+      src="artbook-V3.pdf"
+      title="Artbook V3 (PDF)"
+      loading="eager">
+    </iframe>
+  </main>
 
-    const dpr = window.devicePixelRatio || 1;
-    const larguraBase = Math.min(window.innerWidth - 16, 900);
-    let indiceZoom = 0;
-    const paginas = [];
-
-    function layout() {
-      const zoom = NIVEIS_ZOOM[indiceZoom];
-      for (const p of paginas) {
-        p.cssW = Math.round(larguraBase * zoom);
-        p.cssH = Math.round(p.cssW * p.proporcao);
-        p.canvas.style.width = p.cssW + 'px';
-        p.canvas.style.height = p.cssH + 'px';
-        p.versao++;
-        if (p.tarefa) p.tarefa.cancel();
-        if (p.visivel) renderizar(p);
-      }
-      document.getElementById('nivel').textContent = Math.round(zoom * 100) + '%';
-    }
-
-    async function renderizar(p) {
-      const versao = ++p.versao;
-      if (p.tarefa) p.tarefa.cancel();
-
-      // Pixels físicos exatos: 1 pixel do canvas = 1 pixel da tela
-      let pxW = Math.round(p.cssW * dpr);
-      let pxH = Math.round(p.cssH * dpr);
-      if (pxW * pxH > MAX_PIXELS) {
-        const f = Math.sqrt(MAX_PIXELS / (pxW * pxH));
-        pxW = Math.floor(pxW * f);
-        pxH = Math.floor(pxH * f);
-      }
-
-      const escala = pxW / p.larguraOriginal;
-      const viewport = p.page.getViewport({ scale: escala });
-
-      p.canvas.width = pxW;
-      p.canvas.height = pxH;
-      const ctx = p.canvas.getContext('2d');
-
-      p.tarefa = p.page.render({ canvasContext: ctx, viewport });
-      try {
-        await p.tarefa.promise;
-      } catch (e) {
-        // renderização cancelada (zoom mudou ou página saiu da tela)
-      }
-    }
-
-    async function iniciar() {
-      const status = document.getElementById('status');
-      try {
-        const pdf = await pdfjsLib.getDocument(ARQUIVO_PDF).promise;
-        status.remove();
-        document.getElementById('controles').hidden = false;
-
-        const observador = new IntersectionObserver((entradas) => {
-          for (const e of entradas) {
-            const p = e.target._pagina;
-            p.visivel = e.isIntersecting;
-            if (p.visivel) renderizar(p);
-          }
-        }, { rootMargin: '800px 0px' });
-
-        for (let num = 1; num <= pdf.numPages; num++) {
-          const page = await pdf.getPage(num);
-          const base = page.getViewport({ scale: 1 });
-          const canvas = document.createElement('canvas');
-          const p = {
-            page, canvas,
-            larguraOriginal: base.width,
-            proporcao: base.height / base.width,
-            visivel: false, versao: 0, tarefa: null, cssW: 0, cssH: 0
-          };
-          canvas._pagina = p;
-          paginas.push(p);
-          document.body.appendChild(canvas);
-          p.cssW = larguraBase;
-          p.cssH = Math.round(larguraBase * p.proporcao);
-          canvas.style.width = p.cssW + 'px';
-          canvas.style.height = p.cssH + 'px';
-          observador.observe(canvas);
-        }
-      } catch (erro) {
-        status.textContent = 'Não foi possível carregar o PDF. Verifique o nome do arquivo.';
-        console.error(erro);
-      }
-    }
-
-    function mudarZoom(delta) {
-      const novo = indiceZoom + delta;
-      if (novo < 0 || novo >= NIVEIS_ZOOM.length) return;
-      const alturaAntes = document.documentElement.scrollHeight;
-      const posicao = window.scrollY;
-      indiceZoom = novo;
-      layout();
-      const alturaDepois = document.documentElement.scrollHeight;
-      window.scrollTo(0, posicao * (alturaDepois / alturaAntes));
-    }
-
-    document.getElementById('mais').addEventListener('click', () => mudarZoom(1));
-    document.getElementById('menos').addEventListener('click', () => mudarZoom(-1));
-
-    iniciar();
-  </script>
 </body>
 </html>
