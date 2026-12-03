@@ -1,90 +1,223 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <!-- viewport-fit=cover: aproveita a tela inteira em celulares com notch -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Artbook V3</title>
-
-  <style>
-    /* ---------- Base ---------- */
-    *, *::before, *::after { box-sizing: border-box; }
-
-    html, body {
-      height: 100%;
-      margin: 0;
-      overflow: hidden; /* sem barras de rolagem externas: a rolagem acontece dentro do leitor */
-    }
-
-    body {
-      display: flex;
-      flex-direction: column;
-      background: #525659; /* cinza neutro, semelhante ao fundo do leitor de PDF do navegador */
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    }
-
-    /* ---------- Faixa discreta com a alternativa ---------- */
-    .fallback {
-      flex: 0 0 auto;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 6px 12px;
-      /* respeita áreas seguras (notch / barra do sistema) */
-      padding-top: calc(6px + env(safe-area-inset-top, 0px));
-      background: #323639;
-      font-size: 14px;
-      line-height: 1.3;
-      text-align: center;
-    }
-
-    .fallback a {
-      color: #fff;
-      text-decoration: underline;
-      padding: 4px 8px; /* área de toque confortável no celular */
-    }
-
-    .fallback a:focus-visible {
-      outline: 2px solid #8ab4f8;
-      outline-offset: 2px;
-    }
-
-    /* ---------- Leitor ---------- */
-    .viewer {
-      flex: 1 1 auto;
-      min-height: 0; /* permite o item flex encolher corretamente */
-      display: flex;
-      justify-content: center; /* mantém o leitor centralizado */
-      padding-bottom: env(safe-area-inset-bottom, 0px);
-    }
-
-    .viewer iframe {
-      width: 100%;
-      height: 100%;
-      max-width: 100%;
-      border: 0;
-      display: block;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Artbook V3</title>
+<link rel="stylesheet" href="pdfjs/pdf_viewer.css">
+<style>
+:root{--bg:#26272b;--bar:#1c1d20;--fg:#e8e8ea;--mut:#9a9ba3;--line:#34353a;--hov:#2f3035}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100dvh}
+header{flex:none;display:flex;align-items:center;gap:6px;height:44px;padding:0 max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left));background:var(--bar);border-bottom:1px solid var(--line)}
+h1{flex:1;min-width:0;margin:0 8px;font-size:15px;font-weight:600;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grp{display:flex;align-items:center;gap:2px}
+button{display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:none;color:var(--fg);cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:hover{background:var(--hov)}button:focus-visible{outline:2px solid #8ab4ff}
+button:disabled{opacity:.35;cursor:default}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.val{min-width:46px;text-align:center;color:var(--mut);font-variant-numeric:tabular-nums}
+#pg{min-width:58px}
+#scroll{flex:1;overflow:auto;position:relative;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
+#pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;width:max-content;min-width:100%}
+.pg{position:relative;flex:none;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.45);--user-unit:1}
+.pg canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pg .textLayer{position:absolute;inset:0}
+#ov{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;padding:24px;color:var(--mut)}
+#ov a{color:#8ab4ff}
+.bar{width:180px;height:3px;margin:auto;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#8ab4ff}
+@media (max-width:560px){h1{display:none}header{justify-content:space-between}#fitp{display:none}.val{min-width:42px}}
+</style>
 </head>
-
 <body>
+<header>
+  <div class="grp">
+    <button id="prev" title="Página anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+    <span class="val" id="pg">– / –</span>
+    <button id="next" title="Próxima página" aria-label="Próxima página"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  </div>
+  <h1>Artbook V3</h1>
+  <div class="grp">
+    <button id="zo" title="Diminuir zoom" aria-label="Diminuir zoom"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <span class="val" id="zv">–</span>
+    <button id="zi" title="Aumentar zoom" aria-label="Aumentar zoom"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="fitw" title="Ajustar à largura" aria-label="Ajustar à largura"><svg viewBox="0 0 24 24"><path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3"/></svg></button>
+    <button id="fitp" title="Ajustar à página" aria-label="Ajustar à página"><svg viewBox="0 0 24 24"><rect x="6.5" y="4" width="11" height="16" rx="1.5"/></svg></button>
+    <button id="fs" title="Tela cheia" aria-label="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</header>
+<main id="scroll"><div id="pages"></div>
+  <div id="ov"><div>Carregando artbook…</div><div class="bar"><i id="pb"></i></div></div>
+</main>
 
-  <!-- Alternativa visível: abre o PDF no leitor nativo em outra aba (sem forçar download) -->
-  <header class="fallback">
-    <a href="artbook-V3.pdf" target="_blank" rel="noopener">
-      Não está vendo o documento? Abrir o PDF em outra aba
-    </a>
-  </header>
+<script type="module">
+import * as pdfjsLib from './pdfjs/pdf.min.mjs';
+const R = p => new URL(p, document.baseURI).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = R('pdfjs/pdf.worker.min.mjs');
 
-  <!-- O próprio navegador renderiza o PDF original -->
-  <main class="viewer">
-    <iframe
-      src="artbook-V3.pdf"
-      title="Artbook V3 (PDF)"
-      loading="eager">
-    </iframe>
-  </main>
+const $ = s => document.querySelector(s);
+const sc = $('#scroll'), box = $('#pages'), ov = $('#ov');
+const MIN = .2, MAX = 8, GAP = 32;
+const MAXPX = /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? 16e6 : 48e6;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+let pdf, pages = [], scale = 1, fit = 'width', cur = 1, busy = false, timer = 0, raf = 0;
 
+function sizeAll() {
+  for (const p of pages) {
+    p.el.style.width = p.w * scale + 'px';
+    p.el.style.height = p.h * scale + 'px';
+    p.el.style.setProperty('--scale-factor', scale);
+    if (p.task) { p.task.cancel(); p.task = null; }
+    p.failed = false;
+  }
+  $('#zv').textContent = Math.round(scale * 100) + '%';
+}
+function setScale(ns, fx = sc.clientWidth / 2, fy = sc.clientHeight / 2) {
+  ns = clamp(ns, MIN, MAX);
+  const r = ns / scale; if (Math.abs(r - 1) < 1e-4) return;
+  const cx = sc.scrollLeft + fx, cy = sc.scrollTop + fy;
+  scale = ns; sizeAll();
+  sc.scrollLeft = cx * r - fx; sc.scrollTop = cy * r - fy;
+  schedule(120);
+}
+function applyFit() {
+  if (!fit || !pages.length) return;
+  const b = pages[0], w = (sc.clientWidth - 32) / b.w;
+  const s = fit === 'page' ? Math.min(w, (sc.clientHeight - 32) / b.h) : w;
+  const keep = cur; scale = clamp(s, MIN, MAX); sizeAll();
+  go(keep, false); schedule(60);
+}
+function go(n, smooth = true) {
+  const p = pages[clamp(n, 1, pages.length) - 1]; if (!p) return;
+  sc.scrollTo({ top: sc.scrollTop + p.el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+// Varre as páginas: define a página atual, libera as distantes e devolve a próxima a renderizar.
+function scan() {
+  const sr = sc.getBoundingClientRect(), h = sr.height, mid = h / 2;
+  let best = null, bd = 1e9, c = 0;
+  for (const p of pages) {
+    const r = p.el.getBoundingClientRect(), y0 = r.top - sr.top, y1 = r.bottom - sr.top;
+    if (!c && y1 > mid) c = p.n;
+    if (y1 > -h && y0 < 2 * h) {
+      if (p.done !== scale && !p.failed) { const d = Math.abs((y0 + y1) / 2 - mid); if (d < bd) { bd = d; best = p; } }
+    } else if ((p.canvas || p.task) && (y1 < -2 * h || y0 > 3 * h)) release(p);
+  }
+  cur = c || pages.length;
+  $('#pg').textContent = cur + ' / ' + pages.length;
+  $('#prev').disabled = cur <= 1; $('#next').disabled = cur >= pages.length;
+  return best;
+}
+function release(p) {
+  if (p.task) { p.task.cancel(); p.task = null; }
+  if (p.canvas) { p.canvas.width = p.canvas.height = 0; p.canvas.remove(); }
+  if (p.tl) p.tl.remove();
+  p.canvas = p.tl = null; p.done = 0;
+  if (p.page) p.page.cleanup();
+}
+async function render(p) {
+  const s = scale;
+  if (!p.page) {
+    p.page = await pdf.getPage(p.n);
+    const v = p.page.getViewport({ scale: 1 });
+    if (Math.abs(v.width - p.w) > .5 || Math.abs(v.height - p.h) > .5) { p.w = v.width; p.h = v.height; sizeAll(); }
+  }
+  if (s !== scale) return;
+  const vp = p.page.getViewport({ scale: s });
+  let out = window.devicePixelRatio || 1;
+  if (vp.width * vp.height * out * out > MAXPX) out = Math.sqrt(MAXPX / (vp.width * vp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.floor(vp.width * out); cv.height = Math.floor(vp.height * out);
+  p.task = p.page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp, transform: out !== 1 ? [out, 0, 0, out, 0, 0] : null });
+  await p.task.promise; p.task = null;
+  const tl = document.createElement('div'); tl.className = 'textLayer';
+  p.el.append(tl);
+  try { await new pdfjsLib.TextLayer({ textContentSource: p.page.streamTextContent(), container: tl, viewport: vp }).render(); } catch (e) { /* texto é opcional */ }
+  if (s !== scale) { tl.remove(); return; }
+  if (p.canvas) p.canvas.remove(); if (p.tl) p.tl.remove();
+  p.el.prepend(cv); p.canvas = cv; p.tl = tl; p.done = s;
+}
+async function pump() {
+  if (busy || !pdf) return; busy = true;
+  try {
+    let p;
+    while ((p = scan())) {
+      try { await render(p); }
+      catch (e) { if (e?.name !== 'RenderingCancelledException') { p.failed = true; console.error(e); } }
+    }
+  } finally { busy = false; }
+}
+function schedule(d = 0) { clearTimeout(timer); timer = setTimeout(pump, d); }
+
+// Controles
+const step = f => { fit = null; setScale(scale * f); };
+$('#zi').onclick = () => step(1.25); $('#zo').onclick = () => step(1 / 1.25);
+$('#fitw').onclick = () => { fit = 'width'; applyFit(); };
+$('#fitp').onclick = () => { fit = 'page'; applyFit(); };
+$('#prev').onclick = () => go(cur - 1); $('#next').onclick = () => go(cur + 1);
+const fsEl = document.documentElement, reqFs = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
+if (!reqFs) $('#fs').hidden = true;
+$('#fs').onclick = () => (document.fullscreenElement || document.webkitFullscreenElement)
+  ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : reqFs.call(fsEl);
+sc.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { scan(); schedule(80); }); }, { passive: true });
+addEventListener('resize', () => { clearTimeout(applyFit.t); applyFit.t = setTimeout(() => { applyFit(); schedule(); }, 150); });
+addEventListener('keydown', e => {
+  if (e.key === '+' || e.key === '=') step(1.25); else if (e.key === '-') step(.8);
+  else if (e.key === 'ArrowRight') go(cur + 1); else if (e.key === 'ArrowLeft') go(cur - 1);
+});
+sc.addEventListener('wheel', e => {
+  if (!e.ctrlKey) return; e.preventDefault(); fit = null;
+  const r = sc.getBoundingClientRect(); setScale(scale * Math.exp(-e.deltaY * .01), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+// Zoom por pinça: feedback imediato via transform, nova renderização nítida ao soltar.
+let pin = null;
+const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+sc.addEventListener('touchstart', e => {
+  if (e.touches.length !== 2) return;
+  const r = sc.getBoundingClientRect(), t = e.touches;
+  pin = { d: dist(t), f: 1, x: (t[0].clientX + t[1].clientX) / 2 - r.left, y: (t[0].clientY + t[1].clientY) / 2 - r.top };
+  box.style.transformOrigin = (sc.scrollLeft + pin.x) + 'px ' + (sc.scrollTop + pin.y) + 'px';
+}, { passive: true });
+sc.addEventListener('touchmove', e => {
+  if (!pin || e.touches.length !== 2) return; e.preventDefault();
+  pin.f = clamp(dist(e.touches) / pin.d, MIN / scale, MAX / scale);
+  box.style.transform = 'scale(' + pin.f + ')';
+}, { passive: false });
+const endPin = e => {
+  if (!pin || e.touches.length >= 2) return;
+  const { f, x, y } = pin; pin = null;
+  box.style.transform = box.style.transformOrigin = ''; fit = null; setScale(scale * f, x, y);
+};
+sc.addEventListener('touchend', endPin); sc.addEventListener('touchcancel', endPin);
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// Carregamento
+function fail(msg) {
+  ov.innerHTML = '<div>' + msg + '</div><div><a href="artbook-V3.pdf">Abrir o PDF diretamente</a></div>';
+  ov.hidden = false;
+}
+try {
+  const task = pdfjsLib.getDocument({
+    url: R('artbook-V3.pdf'), cMapUrl: R('pdfjs/cmaps/'), cMapPacked: true,
+    standardFontDataUrl: R('pdfjs/standard_fonts/'), disableAutoFetch: true
+  });
+  task.onProgress = ({ loaded, total }) => { if (total) $('#pb').style.width = (100 * loaded / total) + '%'; };
+  pdf = await task.promise;
+  const first = await (await pdf.getPage(1)).getViewport({ scale: 1 });
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const el = document.createElement('div'); el.className = 'pg';
+    box.append(el); pages.push({ n, el, w: first.width, h: first.height, done: 0 });
+  }
+  ov.hidden = true;
+  applyFit(); scan(); schedule();
+} catch (e) {
+  console.error(e);
+  fail(e?.name === 'MissingPDFException' ? 'Não foi possível encontrar o arquivo artbook-V3.pdf.'
+    : 'Não foi possível carregar o artbook. Verifique sua conexão e recarregue a página.');
+}
+</script>
 </body>
 </html>
