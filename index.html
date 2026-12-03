@@ -8,72 +8,149 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: #1e1e1e;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 12px 8px;
-      gap: 12px;
+      padding: 12px 8px 80px;
       font-family: system-ui, -apple-system, sans-serif;
     }
     #status {
       color: #e0e0e0;
+      text-align: center;
       margin-top: 40vh;
       font-size: 15px;
     }
     canvas {
+      display: block;
+      margin: 0 auto 12px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
       background: #ffffff;
+    }
+    #controles {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(30, 30, 30, 0.92);
+      border: 1px solid #444;
+      border-radius: 999px;
+      padding: 4px;
+      z-index: 10;
+    }
+    #controles button {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 50%;
+      background: #333;
+      color: #fff;
+      font-size: 22px;
+    }
+    #controles span {
+      color: #e0e0e0;
+      min-width: 52px;
+      text-align: center;
+      font-size: 14px;
     }
   </style>
 </head>
 <body>
   <div id="status">Carregando documento...</div>
+  <div id="controles" hidden>
+    <button id="menos" aria-label="Diminuir zoom">−</button>
+    <span id="nivel">100%</span>
+    <button id="mais" aria-label="Aumentar zoom">+</button>
+  </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
     const ARQUIVO_PDF = 'artbook-V3.pdf';
+    const NIVEIS_ZOOM = [1, 1.5, 2, 3];
+    const MAX_PIXELS = 12000000; // limite seguro de canvas (iOS)
 
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-    async function renderizarPDF() {
+    const dpr = window.devicePixelRatio || 1;
+    const larguraBase = Math.min(window.innerWidth - 16, 900);
+    let indiceZoom = 0;
+    const paginas = [];
+
+    function layout() {
+      const zoom = NIVEIS_ZOOM[indiceZoom];
+      for (const p of paginas) {
+        p.cssW = Math.round(larguraBase * zoom);
+        p.cssH = Math.round(p.cssW * p.proporcao);
+        p.canvas.style.width = p.cssW + 'px';
+        p.canvas.style.height = p.cssH + 'px';
+        p.versao++;
+        if (p.tarefa) p.tarefa.cancel();
+        if (p.visivel) renderizar(p);
+      }
+      document.getElementById('nivel').textContent = Math.round(zoom * 100) + '%';
+    }
+
+    async function renderizar(p) {
+      const versao = ++p.versao;
+      if (p.tarefa) p.tarefa.cancel();
+
+      // Pixels físicos exatos: 1 pixel do canvas = 1 pixel da tela
+      let pxW = Math.round(p.cssW * dpr);
+      let pxH = Math.round(p.cssH * dpr);
+      if (pxW * pxH > MAX_PIXELS) {
+        const f = Math.sqrt(MAX_PIXELS / (pxW * pxH));
+        pxW = Math.floor(pxW * f);
+        pxH = Math.floor(pxH * f);
+      }
+
+      const escala = pxW / p.larguraOriginal;
+      const viewport = p.page.getViewport({ scale: escala });
+
+      p.canvas.width = pxW;
+      p.canvas.height = pxH;
+      const ctx = p.canvas.getContext('2d');
+
+      p.tarefa = p.page.render({ canvasContext: ctx, viewport });
+      try {
+        await p.tarefa.promise;
+      } catch (e) {
+        // renderização cancelada (zoom mudou ou página saiu da tela)
+      }
+    }
+
+    async function iniciar() {
       const status = document.getElementById('status');
       try {
         const pdf = await pdfjsLib.getDocument(ARQUIVO_PDF).promise;
         status.remove();
+        document.getElementById('controles').hidden = false;
 
-        // Resolução real da tela, sem limite artificial de 2
-        const dpr = window.devicePixelRatio || 1;
-        const larguraTela = Math.min(window.innerWidth - 16, 900);
+        const observador = new IntersectionObserver((entradas) => {
+          for (const e of entradas) {
+            const p = e.target._pagina;
+            p.visivel = e.isIntersecting;
+            if (p.visivel) renderizar(p);
+          }
+        }, { rootMargin: '800px 0px' });
 
         for (let num = 1; num <= pdf.numPages; num++) {
           const page = await pdf.getPage(num);
-          const viewportBase = page.getViewport({ scale: 1 });
-
-          // Tamanho em pixels CSS (o que aparece na tela)
-          const escalaCss = larguraTela / viewportBase.width;
-          const viewportCss = page.getViewport({ scale: escalaCss });
-
-          // Tamanho em pixels reais (o que é desenhado)
-          // Multiplicador extra de 1.5 para deixar o texto mais nítido
-          const qualidade = dpr * 1.5;
-          const viewport = page.getViewport({ scale: escalaCss * qualidade });
-
+          const base = page.getViewport({ scale: 1 });
           const canvas = document.createElement('canvas');
-          const context = canvas.getContext('2d');
-          canvas.width = Math.floor(viewport.width);
-          canvas.height = Math.floor(viewport.height);
-
-          // Tamanho exibido: largura e altura explícitas, sem reamostragem do CSS
-          canvas.style.width = `${Math.floor(viewportCss.width)}px`;
-          canvas.style.height = `${Math.floor(viewportCss.height)}px`;
-
+          const p = {
+            page, canvas,
+            larguraOriginal: base.width,
+            proporcao: base.height / base.width,
+            visivel: false, versao: 0, tarefa: null, cssW: 0, cssH: 0
+          };
+          canvas._pagina = p;
+          paginas.push(p);
           document.body.appendChild(canvas);
-
-          await page.render({
-            canvasContext: context,
-            viewport: viewport
-          }).promise;
+          p.cssW = larguraBase;
+          p.cssH = Math.round(larguraBase * p.proporcao);
+          canvas.style.width = p.cssW + 'px';
+          canvas.style.height = p.cssH + 'px';
+          observador.observe(canvas);
         }
       } catch (erro) {
         status.textContent = 'Não foi possível carregar o PDF. Verifique o nome do arquivo.';
@@ -81,7 +158,21 @@
       }
     }
 
-    renderizarPDF();
+    function mudarZoom(delta) {
+      const novo = indiceZoom + delta;
+      if (novo < 0 || novo >= NIVEIS_ZOOM.length) return;
+      const alturaAntes = document.documentElement.scrollHeight;
+      const posicao = window.scrollY;
+      indiceZoom = novo;
+      layout();
+      const alturaDepois = document.documentElement.scrollHeight;
+      window.scrollTo(0, posicao * (alturaDepois / alturaAntes));
+    }
+
+    document.getElementById('mais').addEventListener('click', () => mudarZoom(1));
+    document.getElementById('menos').addEventListener('click', () => mudarZoom(-1));
+
+    iniciar();
   </script>
 </body>
 </html>
