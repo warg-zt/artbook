@@ -21,8 +21,6 @@
       font-size: 15px;
     }
     canvas {
-      max-width: 100%;
-      height: auto !important;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
       background: #ffffff;
     }
@@ -44,20 +42,31 @@
         const pdf = await pdfjsLib.getDocument(ARQUIVO_PDF).promise;
         status.remove();
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        // Resolução real da tela, sem limite artificial de 2
+        const dpr = window.devicePixelRatio || 1;
         const larguraTela = Math.min(window.innerWidth - 16, 900);
 
         for (let num = 1; num <= pdf.numPages; num++) {
           const page = await pdf.getPage(num);
           const viewportBase = page.getViewport({ scale: 1 });
-          const escala = (larguraTela / viewportBase.width) * dpr;
-          const viewport = page.getViewport({ scale: escala });
+
+          // Tamanho em pixels CSS (o que aparece na tela)
+          const escalaCss = larguraTela / viewportBase.width;
+          const viewportCss = page.getViewport({ scale: escalaCss });
+
+          // Tamanho em pixels reais (o que é desenhado)
+          // Multiplicador extra de 1.5 para deixar o texto mais nítido
+          const qualidade = dpr * 1.5;
+          const viewport = page.getViewport({ scale: escalaCss * qualidade });
 
           const canvas = document.createElement('canvas');
           const context = canvas.getContext('2d');
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          canvas.style.width = `${viewport.width / dpr}px`;
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+
+          // Tamanho exibido: largura e altura explícitas, sem reamostragem do CSS
+          canvas.style.width = `${Math.floor(viewportCss.width)}px`;
+          canvas.style.height = `${Math.floor(viewportCss.height)}px`;
 
           document.body.appendChild(canvas);
 
