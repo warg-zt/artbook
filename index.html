@@ -84,8 +84,9 @@ function setScale(ns, fx = sc.clientWidth / 2, fy = sc.clientHeight / 2) {
 }
 function applyFit() {
   if (!fit || !pages.length) return;
-  const b = pages[0], w = (sc.clientWidth - 32) / b.w;
-  const s = fit === 'page' ? Math.min(w, (sc.clientHeight - 32) / b.h) : w;
+  const bw = Math.max(...pages.map(p => p.w)), bh = Math.max(...pages.map(p => p.h));
+  const w = (sc.clientWidth - 33) / bw;
+  const s = fit === 'page' ? Math.min(w, (sc.clientHeight - 32) / bh) : w;
   const keep = cur; scale = clamp(s, MIN, MAX); sizeAll();
   go(keep, false); schedule(60);
 }
@@ -206,10 +207,13 @@ try {
   });
   task.onProgress = ({ loaded, total }) => { if (total) $('#pb').style.width = (100 * loaded / total) + '%'; };
   pdf = await task.promise;
-  const first = await (await pdf.getPage(1)).getViewport({ scale: 1 });
+  const sizes = await Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => {
+    const v = (await pdf.getPage(i + 1)).getViewport({ scale: 1 });
+    return { w: v.width, h: v.height };
+  }));
   for (let n = 1; n <= pdf.numPages; n++) {
     const el = document.createElement('div'); el.className = 'pg';
-    box.append(el); pages.push({ n, el, w: first.width, h: first.height, done: 0 });
+    box.append(el); pages.push({ n, el, w: sizes[n - 1].w, h: sizes[n - 1].h, done: 0 });
   }
   ov.hidden = true;
   applyFit(); scan(); schedule();
